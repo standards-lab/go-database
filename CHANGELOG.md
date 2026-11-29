@@ -7,6 +7,12 @@ only; the `postgres` and `postgres/pgvector` sub-modules each keep their own.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
+  an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The module's
+  own API is unchanged.
+
 ## [v0.13.0] - 2026-11-24
 
 ### Added

@@ -9,6 +9,9 @@ changelog covers this sub-module only; the base module keeps its own.
 
 ### Changed
 
+- **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
+  an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The provider's
+  own API is unchanged.
 - The `go-database` requirement is v0.13.0, which requires `sqlate` v0.8.0 and adds
   `admin.Status.Extensions`, readiness that follows each declared extension, and the
   `ErrConflict` mapping of the extension errors. The provider's own API is unchanged.
