@@ -15,4 +15,5 @@ The judgement calls the standards-reviewer applies to go-database, beyond what `
 - `architecture/principles/service-tiers.md`: `DB.Conn`, `Config.Options`, and the `postgres` provider.
 - `architecture/principles/validation-first.md`: `Config.Finalize`, and `admin`'s verbs, which refuse an argument outside their domain before any I/O, and `pgvector.ParseMetric`, which refuses an unknown metric name before any I/O.
 - `architecture/principles/context-architecture.md`: the README and each `doc.go`.
+- `architecture/principles/agent-separation.md`: the agent area in `.agent/`, the agent profile in `mise.agent.toml`, and `MISE_ENV=agent` in the Claude settings' `env`.
 - `architecture/principles/comments.md`: every comment.

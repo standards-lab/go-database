@@ -15,36 +15,6 @@ GO_DATABASE_DSN = "postgres://app:app@127.0.0.1:{{ get_env(name='POSTGRES_PORT',
 HOLDS = '''
 '''
 
-[tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module, vetting, fixing, and linting the integration tier with its tag but running only the unit tier, then run lint-context and lint-references; writes nothing"
-run = '''
-set -eu
-export GOWORK=off
-for mod in $GO_MODULES; do
-  echo "check: $mod"
-  cd "$MISE_PROJECT_ROOT/$mod"
-  go build ./...
-  go vet -tags integration ./...
-  unformatted=$(gofmt -l .)
-  if [ -n "$unformatted" ]; then echo "gofmt: unformatted files:"; echo "$unformatted"; exit 1; fi
-  go fix -diff -tags integration ./...
-  go mod tidy -diff
-  go test -race ./...
-  golangci-lint run --build-tags integration ./...
-done
-cd "$MISE_PROJECT_ROOT"
-fail=0
-for lint in lint-context lint-references; do
-  if ! command -v "$lint" >/dev/null; then
-    echo "FAIL: $lint is not on PATH; run mise install" >&2
-    fail=1
-  elif ! "$lint"; then
-    fail=1
-  fi
-done
-exit "$fail"
-'''
-
 [tasks.currency]
 description = "Report every mise tool, Go version, requirement, action pin, image tag, and Dockerfile source ARG behind its latest, a held one with its reason; writes nothing"
 run = "scripts/currency.sh report"
@@ -53,75 +23,9 @@ run = "scripts/currency.sh report"
 description = "Bump the mise tools, then each module's go directive (to the current Go minor, with no toolchain line) and direct requirements, with a tidy, then the action pins, image tags, Dockerfile FROM tags, and Dockerfile source ARGs, to their latest, but a held one; rewrites mise.toml, go.mod, go.sum, the workflows, and the compose files"
 run = "scripts/currency.sh upgrade"
 
-[tasks.build]
-description = "Build every module in GO_MODULES standalone with GOWORK=off, resolving its pins as a consumer does"
-run = '''
-set -e
-for mod in $GO_MODULES; do
-  echo "==> build: $mod"
-  (cd "$mod" && GOWORK=off go build ./...)
-done
-'''
-
-[tasks.test]
-description = "Run tests across all modules"
-run = '''
-set -e
-for mod in $GO_MODULES; do
-  echo "==> test: $mod"
-  (cd "$mod" && go test -race ./...)
-done
-'''
-
-[tasks.vet]
-description = "Run go vet across all modules"
-run = '''
-set -e
-for mod in $GO_MODULES; do
-  echo "==> vet: $mod"
-  (cd "$mod" && go vet ./...)
-done
-'''
-
 [tasks.fmt]
 description = "Format all Go source"
 run = "gofmt -w ."
-
-[tasks.tidy]
-description = "Run go mod tidy across all modules"
-run = '''
-set -e
-for mod in $GO_MODULES; do
-  echo "==> tidy: $mod"
-  (cd "$mod" && go mod tidy)
-done
-'''
-
-[tasks.lint]
-description = "Run golangci-lint across all modules"
-run = '''
-set -e
-for mod in $GO_MODULES; do
-  echo "==> lint: $mod"
-  (cd "$mod" && golangci-lint run ./...)
-done
-'''
-
-[tasks.integration]
-description = "Run the integration tier of postgres/pgvector against the PostgreSQL named by GO_DATABASE_DSN"
-run = '''
-cd postgres/pgvector
-go test -race -tags integration -count=1 ./...
-'''
-
-[tasks.acceptance]
-description = "The one-shot engine proof: db:up, integration, then db:down whatever the result, printing the stack's log on failure"
-run = '''
-set -e
-trap 'rc=$?; [ $rc -eq 0 ] || docker compose logs; mise run db:down; exit $rc' EXIT
-mise run db:up
-mise run integration
-'''
 
 [tasks."db:up"]
 description = "Build and start the compose PostgreSQL and wait until it is healthy"
