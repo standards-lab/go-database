@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-database/admin"
+	"github.com/standards-lab/go-database/internal/admintest"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 )
 
 func TestSeed_NoSetRefuses(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}})
 	n, err := f.service.Seed(context.Background(), "")
 	if !errors.Is(err, admin.ErrSeedDisabled) || n != nil {
 		t.Fatalf("Seed = %v, %v; want ErrSeedDisabled", n, err)
@@ -25,7 +26,7 @@ func TestSeed_NoSetRefuses(t *testing.T) {
 }
 
 func TestSeed_NoSeederRefuses(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	ctx := context.Background()
 	if _, err := s.Seed(ctx, ""); !errors.Is(err, admin.ErrSeedDisabled) {
 		t.Errorf("Seed = %v, want ErrSeedDisabled", err)
@@ -45,7 +46,7 @@ func TestSeed_NoSeederRefuses(t *testing.T) {
 }
 
 func TestSeed_UnknownStateRefuses(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}})
 	ctx := context.Background()
 	_, err := f.service.Seed(ctx, "nope")
 	if !errors.Is(err, admin.ErrUnknownState) || !strings.Contains(err.Error(), `"nope"`) {
@@ -60,14 +61,14 @@ func TestSeed_UnknownStateRefuses(t *testing.T) {
 }
 
 func TestStates_ListsTheSeeders(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "empty"}}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "empty"}}})
 	if got := f.service.States(); !slices.Equal(got, []string{"default", "empty"}) {
 		t.Errorf("States = %v", got)
 	}
 }
 
 func TestSeed_EmptyNameAppliesTheConfiguredSet(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}})
 	n, err := f.service.Seed(context.Background(), "")
 	if err != nil || n["things"] != 2 || !slices.Equal(f.seeder.seeded, []string{"default"}) {
 		t.Errorf("Seed = %v, %v; seeded %v", n, err, f.seeder.seeded)
@@ -75,7 +76,7 @@ func TestSeed_EmptyNameAppliesTheConfiguredSet(t *testing.T) {
 }
 
 func TestSeed_NamedSetAppliesWithoutConfiguration(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "demo"}}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "demo"}}})
 	n, err := f.service.Seed(context.Background(), "demo")
 	if err != nil || n["things"] != 2 || !slices.Equal(f.seeder.seeded, []string{"demo"}) {
 		t.Errorf("Seed demo = %v, %v; seeded %v", n, err, f.seeder.seeded)
@@ -83,7 +84,7 @@ func TestSeed_NamedSetAppliesWithoutConfiguration(t *testing.T) {
 }
 
 func TestStart_AppliesTheConfiguredSet(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}}, clean()...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}}, admintest.Clean()...)
 	if err := f.service.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestStart_AppliesTheConfiguredSet(t *testing.T) {
 }
 
 func TestStart_UnknownConfiguredSetFailsStartup(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "nope", Seeder: &fakeSeeder{}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "nope", Seeder: &fakeSeeder{}})
 	err := f.service.Start(context.Background())
 	if !errors.Is(err, admin.ErrUnknownState) {
 		t.Fatalf("Start = %v, want ErrUnknownState", err)
@@ -104,7 +105,7 @@ func TestStart_UnknownConfiguredSetFailsStartup(t *testing.T) {
 }
 
 func TestStart_SeedFailureFailsStartup(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{seedErr: errors.New("seed failed")}}, clean()...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{seedErr: errors.New("seed failed")}}, admintest.Clean()...)
 	err := f.service.Start(context.Background())
 	if !errors.Is(err, f.seeder.seedErr) || !strings.HasPrefix(err.Error(), "seed: ") {
 		t.Fatalf("Start = %v, want the seed's error", err)
@@ -116,13 +117,13 @@ func TestStart_SeedFailureFailsStartup(t *testing.T) {
 
 func TestReset_EmptyNameUsesTheConfiguredSet(t *testing.T) {
 	responses := slices.Concat(resetting(), applying(), current())
-	f := newFixture(t, testDialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}}, responses...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seed: "default", Seeder: &fakeSeeder{}}, responses...)
 	tr, err := f.service.Reset(context.Background(), "")
 	if err != nil || tr.State != "default" || !slices.Equal(f.seeder.seeded, []string{"default"}) {
 		t.Fatalf("Reset = %+v, %v; seeded %v", tr, err, f.seeder.seeded)
 	}
 
-	g := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}})
+	g := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}})
 	if _, err := g.service.Reset(context.Background(), ""); !errors.Is(err, admin.ErrSeedDisabled) {
 		t.Errorf("Reset without a configured set = %v, want ErrSeedDisabled", err)
 	}
@@ -130,7 +131,7 @@ func TestReset_EmptyNameUsesTheConfiguredSet(t *testing.T) {
 
 func TestStates_ReturnsACopy(t *testing.T) {
 	states := []string{"default", "empty"}
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{states: states}})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{states: states}})
 	f.service.States()[0] = "changed"
 	if states[0] != "default" {
 		t.Errorf("seeder's states = %v, want them unchanged", states)
@@ -139,7 +140,7 @@ func TestStates_ReturnsACopy(t *testing.T) {
 
 func TestReset_RevertsAppliesAndSeeds(t *testing.T) {
 	responses := slices.Concat(resetting(), applying(), current())
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "empty"}}}, responses...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{states: []string{"default", "empty"}}}, responses...)
 	tr, err := f.service.Reset(context.Background(), "empty")
 	if err != nil {
 		t.Fatalf("Reset: %v", err)
@@ -166,11 +167,11 @@ func TestReset_RevertsAppliesAndSeeds(t *testing.T) {
 }
 
 func TestReset_DirtyHistoryStopsAtTheRevert(t *testing.T) {
-	dirty := history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}},
-		exists(true), applied(),
+	dirty := admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}},
+		admintest.Exists(true), admintest.Applied(),
 		locked, created, dirty, unlocked,
-		exists(true), dirty,
+		admintest.Exists(true), dirty,
 	)
 	if err := f.service.Verify(context.Background()); err != nil || !f.service.Ready() {
 		t.Fatalf("Verify = %v, ready %v", err, f.service.Ready())
@@ -187,10 +188,10 @@ func TestReset_DirtyHistoryStopsAtTheRevert(t *testing.T) {
 func TestReset_FailureAtTheApply(t *testing.T) {
 	boom := errors.New("create failed")
 	responses := slices.Concat(resetting(),
-		[]sqltest.Response{locked, created, history(), {Err: boom}, unlocked},
-		[]sqltest.Response{exists(true), history()},
+		[]sqltest.Response{locked, created, admintest.History(), {Err: boom}, unlocked},
+		[]sqltest.Response{admintest.Exists(true), admintest.History()},
 	)
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}}, responses...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}}, responses...)
 	_, err := f.service.Reset(context.Background(), "default")
 	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "apply: ") {
 		t.Fatalf("Reset = %v, want the apply's error", err)
@@ -203,7 +204,7 @@ func TestReset_FailureAtTheApply(t *testing.T) {
 func TestReset_FailureAtTheSeed(t *testing.T) {
 	boom := errors.New("seed failed")
 	responses := slices.Concat(resetting(), applying(), current())
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{seedErr: boom}}, responses...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{seedErr: boom}}, responses...)
 	_, err := f.service.Reset(context.Background(), "default")
 	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "seed: ") {
 		t.Fatalf("Reset = %v, want the seed's error", err)
@@ -243,7 +244,7 @@ func TestReset_HookRunsBetweenTheApplyAndTheSeed(t *testing.T) {
 				Seeder:  &fakeSeeder{states: []string{"default", "demo"}},
 				OnReset: recordHook(&f, &calls, nil),
 			}
-			f = newFixture(t, testDialect{}, opts, slices.Concat(resetting(), applying(), current())...)
+			f = newFixture(t, admintest.Dialect{}, opts, slices.Concat(resetting(), applying(), current())...)
 			tr, err := f.service.Reset(context.Background(), tc.request)
 			if err != nil || tr.State != tc.want {
 				t.Fatalf("Reset = %+v, %v", tr, err)
@@ -269,7 +270,7 @@ func TestReset_FailureAtTheHook(t *testing.T) {
 		Seeder:  &fakeSeeder{},
 		OnReset: recordHook(&f, &calls, boom),
 	}
-	f = newFixture(t, testDialect{}, opts, slices.Concat(resetting(), applying(), current())...)
+	f = newFixture(t, admintest.Dialect{}, opts, slices.Concat(resetting(), applying(), current())...)
 	tr, err := f.service.Reset(context.Background(), "default")
 	if !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "reset hook: ") {
 		t.Fatalf("Reset = %+v, %v; want the hook's error", tr, err)
@@ -280,14 +281,14 @@ func TestReset_FailureAtTheHook(t *testing.T) {
 }
 
 func TestOnReset_OtherVerbsNeverCallIt(t *testing.T) {
-	one := history([]driver.Value{int64(1), "a", false})
+	one := admintest.History([]driver.Value{int64(1), "a", false})
 	responses := slices.Concat(
-		clean(),
+		admintest.Clean(),
 		current(),
 		applying(), current(),
-		[]sqltest.Response{locked, created, applied(), {}, {}, {}, unlocked, exists(true), one},
-		[]sqltest.Response{locked, created, history(), {}, {}, unlocked, exists(true), one},
-		[]sqltest.Response{locked, {}, {}, {Affected: 1}, unlocked, exists(true), one},
+		[]sqltest.Response{locked, created, admintest.Applied(), {}, {}, {}, unlocked, admintest.Exists(true), one},
+		[]sqltest.Response{locked, created, admintest.History(), {}, {}, unlocked, admintest.Exists(true), one},
+		[]sqltest.Response{locked, {}, {}, {Affected: 1}, unlocked, admintest.Exists(true), one},
 	)
 	var calls int
 	opts := admin.Options{
@@ -295,7 +296,7 @@ func TestOnReset_OtherVerbsNeverCallIt(t *testing.T) {
 		Seeder:  &fakeSeeder{},
 		OnReset: func(context.Context, string) error { calls++; return nil },
 	}
-	f := newFixture(t, testDialect{}, opts, responses...)
+	f := newFixture(t, admintest.Dialect{}, opts, responses...)
 	ctx := context.Background()
 	verbs := []struct {
 		name string

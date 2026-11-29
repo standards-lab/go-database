@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-database/admin"
+	"github.com/standards-lab/go-database/internal/admintest"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 )
@@ -23,20 +24,20 @@ var base = migrate.Set{
 	},
 }
 
-var twoSets = []migrate.Set{base, {Name: "app", Migrations: set}}
+var twoSets = []migrate.Set{base, {Name: "app", Migrations: admintest.Migrations}}
 
 func baseApplied() sqltest.Response {
-	return history([]driver.Value{int64(1), "base", false})
+	return admintest.History([]driver.Value{int64(1), "base", false})
 }
 
 func bothCurrent() []sqltest.Response {
-	return []sqltest.Response{exists(true), baseApplied(), exists(true), applied()}
+	return []sqltest.Response{admintest.Exists(true), baseApplied(), admintest.Exists(true), admintest.Applied()}
 }
 
 func applyingBoth() []sqltest.Response {
 	return []sqltest.Response{
 		locked,
-		created, history(), created, history(),
+		created, admintest.History(), created, admintest.History(),
 		{}, {},
 		{}, {},
 		{}, {}, {},
@@ -46,12 +47,12 @@ func applyingBoth() []sqltest.Response {
 
 func newSetsService(t *testing.T, opts admin.Options, responses ...sqltest.Response) fixture {
 	t.Helper()
-	return newSetsFixture(t, twoSets, testDialect{}, opts, responses...)
+	return newSetsFixture(t, twoSets, admintest.Dialect{}, opts, responses...)
 }
 
 func TestSets_StatusReportsEverySet(t *testing.T) {
 	f := newSetsService(t, admin.Options{},
-		exists(true), baseApplied(), exists(true), history([]driver.Value{int64(1), "a", false}))
+		admintest.Exists(true), baseApplied(), admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false}))
 	st, err := f.service.Status(context.Background())
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -72,8 +73,8 @@ func TestSets_StartLogsPendingBySet(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	responses := slices.Concat(
-		[]sqltest.Response{exists(false)},
-		[]sqltest.Response{exists(false), exists(false)},
+		[]sqltest.Response{admintest.Exists(false)},
+		[]sqltest.Response{admintest.Exists(false), admintest.Exists(false)},
 		applyingBoth(),
 		bothCurrent(),
 	)
@@ -99,7 +100,7 @@ func TestSets_StartLogsPendingBySet(t *testing.T) {
 func TestSets_ResetRevertsInReverseOrder(t *testing.T) {
 	resetting := []sqltest.Response{
 		locked,
-		created, baseApplied(), created, applied(),
+		created, baseApplied(), created, admintest.Applied(),
 		{}, {}, {},
 		{}, {},
 		{},
@@ -133,14 +134,14 @@ func TestSets_ResetRevertsInReverseOrder(t *testing.T) {
 }
 
 func TestSets_ForceRepairsTheNamedDirtySet(t *testing.T) {
-	dirtyApp := history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
+	dirtyApp := admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
 	responses := slices.Concat(
 		[]sqltest.Response{locked, created, baseApplied(), created, dirtyApp, unlocked},
-		[]sqltest.Response{exists(true), baseApplied(), exists(true), dirtyApp},
-		[]sqltest.Response{exists(true), baseApplied(), exists(true), dirtyApp},
+		[]sqltest.Response{admintest.Exists(true), baseApplied(), admintest.Exists(true), dirtyApp},
+		[]sqltest.Response{admintest.Exists(true), baseApplied(), admintest.Exists(true), dirtyApp},
 		[]sqltest.Response{locked, {}, {}, {Affected: 1}, unlocked},
-		[]sqltest.Response{exists(true), baseApplied(), exists(true), history([]driver.Value{int64(1), "a", false})},
-		[]sqltest.Response{locked, created, baseApplied(), created, history([]driver.Value{int64(1), "a", false}), {}, {}, {}, unlocked},
+		[]sqltest.Response{admintest.Exists(true), baseApplied(), admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false})},
+		[]sqltest.Response{locked, created, baseApplied(), created, admintest.History([]driver.Value{int64(1), "a", false}), {}, {}, {}, unlocked},
 		bothCurrent(),
 	)
 	f := newSetsService(t, admin.Options{}, responses...)
@@ -184,7 +185,7 @@ func TestSets_ForceRepairsTheNamedDirtySet(t *testing.T) {
 func TestSets_DownBelowAnAppliedSetIsRefused(t *testing.T) {
 	f := newSetsService(t, admin.Options{},
 		slices.Concat(
-			[]sqltest.Response{locked, created, baseApplied(), created, applied(), unlocked},
+			[]sqltest.Response{locked, created, baseApplied(), created, admintest.Applied(), unlocked},
 			bothCurrent(),
 		)...)
 	_, err := f.service.Down(context.Background(), "base", 1)
@@ -223,11 +224,11 @@ func TestSets_UnknownSetRefusedBeforeIO(t *testing.T) {
 
 func TestSets_StartOverADirtySetLogsNoApply(t *testing.T) {
 	var buf bytes.Buffer
-	dirtyApp := history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
+	dirtyApp := admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
 	f := newSetsService(t, admin.Options{Logger: slog.New(slog.NewTextHandler(&buf, nil))},
-		exists(false),
-		exists(false), exists(true), dirtyApp,
-		locked, created, history(), created, dirtyApp, unlocked,
+		admintest.Exists(false),
+		admintest.Exists(false), admintest.Exists(true), dirtyApp,
+		locked, created, admintest.History(), created, dirtyApp, unlocked,
 	)
 	err := f.service.Start(context.Background())
 	if !errors.Is(err, migrate.ErrDirty) || !strings.Contains(err.Error(), `"app"`) {
@@ -239,9 +240,9 @@ func TestSets_StartOverADirtySetLogsNoApply(t *testing.T) {
 }
 
 func TestSets_StatusOverAnUnknownRowClearsReady(t *testing.T) {
-	newer := history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", false}, []driver.Value{int64(3), "c", false})
+	newer := admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", false}, []driver.Value{int64(3), "c", false})
 	f := newSetsService(t, admin.Options{},
-		slices.Concat(bothCurrent(), []sqltest.Response{exists(true), baseApplied(), exists(true), newer})...)
+		slices.Concat(bothCurrent(), []sqltest.Response{admintest.Exists(true), baseApplied(), admintest.Exists(true), newer})...)
 	ctx := context.Background()
 	if err := f.service.Verify(ctx); err != nil || !f.service.Ready() {
 		t.Fatalf("Verify = %v, ready %v", err, f.service.Ready())

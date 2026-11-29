@@ -12,11 +12,12 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-database/admin"
+	"github.com/standards-lab/go-database/internal/admintest"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/sqltest"
 )
 
-type extensionDialect struct{ testDialect }
+type extensionDialect struct{ admintest.Dialect }
 
 func (extensionDialect) ExtensionState(param string) string {
 	return "SELECT installed, default, path FROM extensions WHERE name = " + param
@@ -45,14 +46,14 @@ var (
 
 func newExtensionService(t *testing.T, declared []migrate.Extension, opts admin.Options, responses ...sqltest.Response) fixture {
 	t.Helper()
-	return newMigratorFixture(t, []migrate.Set{{Name: "app", Migrations: set}}, extensionDialect{},
+	return newMigratorFixture(t, []migrate.Set{{Name: "app", Migrations: admintest.Migrations}}, extensionDialect{},
 		migrate.Options{Extensions: declared}, opts, responses...)
 }
 
 var vector = []migrate.Extension{{Name: "vector"}}
 
 func TestExtensions_StatusListsNoneWhenUndeclared(t *testing.T) {
-	s, _ := newService(t, current()...)
+	s, _ := admintest.NewService(t, current()...)
 	st, err := s.Status(context.Background())
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -150,7 +151,7 @@ func TestExtensions_FaultIsAConflict(t *testing.T) {
 			}
 		})
 		t.Run(name+"/verify", func(t *testing.T) {
-			f := newExtensionService(t, vector, admin.Options{}, extCurrent, exists(true), applied(), fault.state)
+			f := newExtensionService(t, vector, admin.Options{}, extCurrent, admintest.Exists(true), admintest.Applied(), fault.state)
 			ctx := context.Background()
 			if err := f.service.Verify(ctx); err != nil || !f.service.Ready() {
 				t.Fatalf("clean Verify = %v, ready %v", err, f.service.Ready())
@@ -163,7 +164,7 @@ func TestExtensions_FaultIsAConflict(t *testing.T) {
 		t.Run(name+"/up", func(t *testing.T) {
 			f := newExtensionService(t, vector, admin.Options{}, slices.Concat(
 				current(), []sqltest.Response{extCurrent},
-				[]sqltest.Response{locked, created, applied(), fault.state, unlocked},
+				[]sqltest.Response{locked, created, admintest.Applied(), fault.state, unlocked},
 				current(), []sqltest.Response{fault.state},
 			)...)
 			ctx := context.Background()
@@ -184,7 +185,7 @@ func TestExtensions_StartLogsPendingBeforeApplying(t *testing.T) {
 	f := newExtensionService(t, vector, admin.Options{Logger: slog.New(slog.NewTextHandler(&buf, nil))}, slices.Concat(
 		[]sqltest.Response{extMissing},
 		current(), []sqltest.Response{extMissing},
-		[]sqltest.Response{locked, created, applied(), extMissing, {}, {}, unlocked},
+		[]sqltest.Response{locked, created, admintest.Applied(), extMissing, {}, {}, unlocked},
 		[]sqltest.Response{extCurrent}, current(),
 	)...)
 	if err := f.service.Start(context.Background()); err != nil {
