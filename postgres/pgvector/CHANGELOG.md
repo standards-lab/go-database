@@ -12,6 +12,9 @@ changelog covers this sub-module only; the base module and the `postgres` provid
 - **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
   an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The module's
   own API is unchanged.
+- The module's unit and integration tests sit in `postgres/pgvector/test/` as an external test
+  package, the integration ones still behind the `integration` build tag; `mise run acceptance`
+  runs them there. No exported API changes.
 
 ## [v0.1.0] - 2026-11-24
 
