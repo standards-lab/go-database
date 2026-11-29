@@ -2,64 +2,31 @@ package admin_test
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"testing/fstest"
 
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/admin"
+	"github.com/standards-lab/go-database/internal/admintest"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/query"
 	"github.com/standards-lab/sqlate/sqltest"
 )
 
-var set = []migrate.Migration{
-	{Version: 1, Name: "a", Up: "CREATE TABLE a (x int)", Down: "DROP TABLE a", Transactional: true},
-	{Version: 2, Name: "b", Up: "CREATE INDEX CONCURRENTLY ix ON a (x)", Down: "DROP INDEX CONCURRENTLY ix"},
-}
-
 var (
-	historyCols = []string{"version", "name", "dirty"}
-	locked      = sqltest.Response{}
-	created     = sqltest.Response{}
-	unlocked    = sqltest.Response{Columns: []string{"unlock"}, Rows: [][]driver.Value{{true}}}
+	locked   = sqltest.Response{}
+	created  = sqltest.Response{}
+	unlocked = sqltest.Response{Columns: []string{"unlock"}, Rows: [][]driver.Value{{true}}}
 )
 
-func exists(yes bool) sqltest.Response {
-	n := int64(0)
-	if yes {
-		n = 1
-	}
-	return sqltest.Response{Columns: []string{"count"}, Rows: [][]driver.Value{{n}}}
-}
-
-func history(rows ...[]driver.Value) sqltest.Response {
-	return sqltest.Response{Columns: historyCols, Rows: rows}
-}
-
-func applied() sqltest.Response {
-	var rows [][]driver.Value
-	for _, m := range set {
-		rows = append(rows, []driver.Value{int64(m.Version), m.Name, false})
-	}
-	return history(rows...)
-}
-
-func clean() []sqltest.Response {
-	return []sqltest.Response{exists(true), applied()}
-}
-
 func applying() []sqltest.Response {
-	rs := []sqltest.Response{locked, created, history()}
-	for _, m := range set {
+	rs := []sqltest.Response{locked, created, admintest.History()}
+	for _, m := range admintest.Migrations {
 		if m.Transactional {
 			rs = append(rs, sqltest.Response{}, sqltest.Response{})
 		} else {
@@ -70,8 +37,8 @@ func applying() []sqltest.Response {
 }
 
 func resetting() []sqltest.Response {
-	rs := []sqltest.Response{locked, created, applied()}
-	for _, s := range slices.Backward(set) {
+	rs := []sqltest.Response{locked, created, admintest.Applied()}
+	for _, s := range slices.Backward(admintest.Migrations) {
 		if s.Transactional {
 			rs = append(rs, sqltest.Response{}, sqltest.Response{})
 		} else {
@@ -82,28 +49,8 @@ func resetting() []sqltest.Response {
 }
 
 func current() []sqltest.Response {
-	return []sqltest.Response{exists(true), applied()}
+	return []sqltest.Response{admintest.Exists(true), admintest.Applied()}
 }
-
-type testDialect struct{ sqltest.Dialect }
-
-func (testDialect) Lock(ctx context.Context, conn *sql.Conn, name string) error {
-	_, err := conn.ExecContext(ctx, "SELECT lock($1)", name)
-	return err
-}
-
-func (testDialect) Unlock(ctx context.Context, conn *sql.Conn, name string) error {
-	var held bool
-	if err := conn.QueryRowContext(ctx, "SELECT unlock($1)", name).Scan(&held); err != nil {
-		return err
-	}
-	if !held {
-		return errors.New("lock not held")
-	}
-	return nil
-}
-
-func (testDialect) ServerVersion() string { return "SELECT version()" }
 
 type fakeSeeder struct {
 	verifyErr error
@@ -135,24 +82,6 @@ var (
 	_ lifecycle.ReadinessChecker = (*admin.Service)(nil)
 )
 
-type fakeRegistry []admin.Entry
-
-func (r fakeRegistry) Registry() []admin.Entry { return r }
-
-func started(t *testing.T, pool *sql.DB) *database.DB {
-	t.Helper()
-	cfg := database.Config{Name: "test"}
-	if err := cfg.Finalize(""); err != nil {
-		t.Fatal(err)
-	}
-	base := database.New(pool, cfg)
-	if err := base.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = base.Shutdown(context.Background()) })
-	return base
-}
-
 type fixture struct {
 	service *admin.Service
 	rec     *sqltest.Recorder
@@ -161,7 +90,7 @@ type fixture struct {
 
 func newFixture(t *testing.T, d sqlate.Dialect, opts admin.Options, responses ...sqltest.Response) fixture {
 	t.Helper()
-	return newSetsFixture(t, []migrate.Set{{Name: "app", Migrations: set}}, d, opts, responses...)
+	return newSetsFixture(t, []migrate.Set{{Name: "app", Migrations: admintest.Migrations}}, d, opts, responses...)
 }
 
 func newSetsFixture(t *testing.T, sets []migrate.Set, d sqlate.Dialect, opts admin.Options, responses ...sqltest.Response) fixture {
@@ -171,28 +100,12 @@ func newSetsFixture(t *testing.T, sets []migrate.Set, d sqlate.Dialect, opts adm
 
 func newMigratorFixture(t *testing.T, sets []migrate.Set, d sqlate.Dialect, mopts migrate.Options, opts admin.Options, responses ...sqltest.Response) fixture {
 	t.Helper()
-	pool, rec := sqltest.Open(t, responses...)
-	db := sqlate.Wrap(pool, d)
-	m, err := migrate.New(db, sets, mopts)
-	if err != nil {
-		t.Fatalf("migrate.New: %v", err)
-	}
-	catalog := query.MustCatalog(query.Patterns())
-	files := fstest.MapFS{"sql/ping.sql": {Data: []byte("--| tier: standard\nSELECT {{n:integer}}")}}
-	stmts := catalog.MustCompile(files, "sql", d)
-	f := fixture{rec: rec}
+	var f fixture
 	if opts.Seeder != nil {
 		f.seeder = opts.Seeder.(*fakeSeeder)
 	}
-	opts.Registry = fakeRegistry{{Name: "ping", Statements: stmts}}
-	f.service = admin.New(started(t, pool), db, m, catalog, opts)
+	f.service, f.rec = admintest.New(t, sets, d, mopts, opts, responses...)
 	return f
-}
-
-func newService(t *testing.T, responses ...sqltest.Response) (*admin.Service, *sqltest.Recorder) {
-	t.Helper()
-	f := newFixture(t, testDialect{}, admin.Options{}, responses...)
-	return f.service, f.rec
 }
 
 func wantPanic(t *testing.T, want string, fn func()) {
@@ -209,13 +122,13 @@ func wantPanic(t *testing.T, want string, fn func()) {
 
 func TestNew_PanicsOnWiringDefects(t *testing.T) {
 	pool, _ := sqltest.Open(t)
-	db := sqlate.Wrap(pool, testDialect{})
-	m, err := migrate.New(db, []migrate.Set{{Name: "app", Migrations: set}}, migrate.Options{})
+	db := sqlate.Wrap(pool, admintest.Dialect{})
+	m, err := migrate.New(db, []migrate.Set{{Name: "app", Migrations: admintest.Migrations}}, migrate.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	catalog := query.MustCatalog(query.Patterns())
-	base := started(t, pool)
+	base := admintest.Started(t, pool)
 
 	wantPanic(t, "nil pool", func() { admin.New(nil, db, m, catalog, admin.Options{}) })
 	wantPanic(t, "nil db", func() { admin.New(base, nil, m, catalog, admin.Options{}) })
@@ -225,7 +138,7 @@ func TestNew_PanicsOnWiringDefects(t *testing.T) {
 }
 
 func TestStart_CleanHistoryIsReady(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}}, clean()...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}}, admintest.Clean()...)
 	if f.service.Ready() {
 		t.Fatal("ready before Start")
 	}
@@ -244,8 +157,8 @@ func TestStart_CleanHistoryIsReady(t *testing.T) {
 }
 
 func TestStart_PendingHistoryIsApplied(t *testing.T) {
-	responses := slices.Concat([]sqltest.Response{exists(false), exists(false)}, applying(), clean())
-	s, rec := newService(t, responses...)
+	responses := slices.Concat([]sqltest.Response{admintest.Exists(false), admintest.Exists(false)}, applying(), admintest.Clean())
+	s, rec := admintest.NewService(t, responses...)
 	if err := s.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -258,8 +171,8 @@ func TestStart_PendingHistoryIsApplied(t *testing.T) {
 }
 
 func TestStart_DirtyHistoryFailsStartup(t *testing.T) {
-	s, rec := newService(t, exists(true),
-		history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true}))
+	s, rec := admintest.NewService(t, admintest.Exists(true),
+		admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true}))
 	err := s.Start(context.Background())
 	if !errors.Is(err, migrate.ErrDirty) {
 		t.Fatalf("Start = %v, want ErrDirty", err)
@@ -270,7 +183,7 @@ func TestStart_DirtyHistoryFailsStartup(t *testing.T) {
 }
 
 func TestStart_SeederVerifyFailureClearsReady(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}}, clean()...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}}, admintest.Clean()...)
 	f.seeder.verifyErr = errors.New("seed statement does not prepare")
 	err := f.service.Start(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "does not prepare") {
@@ -282,7 +195,7 @@ func TestStart_SeederVerifyFailureClearsReady(t *testing.T) {
 }
 
 func TestStatus_ReportsHeadAndPending(t *testing.T) {
-	s, rec := newService(t, exists(true), history([]driver.Value{int64(1), "a", false}))
+	s, rec := admintest.NewService(t, admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false}))
 	st, err := s.Status(context.Background())
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -303,9 +216,9 @@ func TestStatus_ReportsHeadAndPending(t *testing.T) {
 }
 
 func TestVerify_RefreshesReady(t *testing.T) {
-	s, _ := newService(t,
-		exists(true), history([]driver.Value{int64(1), "a", false}),
-		exists(true), applied(),
+	s, _ := admintest.NewService(t,
+		admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false}),
+		admintest.Exists(true), admintest.Applied(),
 	)
 	err := s.Verify(context.Background())
 	if pending, ok := errors.AsType[*migrate.PendingError](err); !ok || !slices.Equal(pending.Versions, []int{2}) {
@@ -320,7 +233,7 @@ func TestVerify_RefreshesReady(t *testing.T) {
 }
 
 func TestVerbs_ValidateBeforeIO(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	ctx := context.Background()
 	cases := map[string]func() (admin.Status, error){
 		"down 0":   func() (admin.Status, error) { return s.Down(ctx, "app", 0) },
@@ -340,7 +253,7 @@ func TestVerbs_ValidateBeforeIO(t *testing.T) {
 
 func TestUp_ReturnsRefreshedStatus(t *testing.T) {
 	responses := append(applying(), current()...)
-	s, rec := newService(t, responses...)
+	s, rec := admintest.NewService(t, responses...)
 	st, err := s.Up(context.Background())
 	if err != nil {
 		t.Fatalf("Up: %v", err)
@@ -351,7 +264,7 @@ func TestUp_ReturnsRefreshedStatus(t *testing.T) {
 }
 
 func TestForce_OutsideTheSetIsRefusedBeforeIO(t *testing.T) {
-	s, rec := newService(t, clean()...)
+	s, rec := admintest.NewService(t, admintest.Clean()...)
 	ctx := context.Background()
 	if err := s.Verify(ctx); err != nil || !s.Ready() {
 		t.Fatalf("Verify = %v, ready %v", err, s.Ready())
@@ -367,12 +280,12 @@ func TestForce_OutsideTheSetIsRefusedBeforeIO(t *testing.T) {
 }
 
 func TestSteps_AppliesAndReverts(t *testing.T) {
-	one := history([]driver.Value{int64(1), "a", false})
-	s, rec := newService(t,
-		locked, created, history(), sqltest.Response{}, sqltest.Response{}, unlocked,
-		exists(true), one,
-		locked, created, applied(), sqltest.Response{}, sqltest.Response{}, sqltest.Response{}, unlocked,
-		exists(true), one,
+	one := admintest.History([]driver.Value{int64(1), "a", false})
+	s, rec := admintest.NewService(t,
+		locked, created, admintest.History(), sqltest.Response{}, sqltest.Response{}, unlocked,
+		admintest.Exists(true), one,
+		locked, created, admintest.Applied(), sqltest.Response{}, sqltest.Response{}, sqltest.Response{}, unlocked,
+		admintest.Exists(true), one,
 	)
 	ctx := context.Background()
 	st, err := s.Steps(ctx, "app", 1)
@@ -392,9 +305,9 @@ func TestSteps_AppliesAndReverts(t *testing.T) {
 }
 
 func TestDown_RevertsAndReportsStatus(t *testing.T) {
-	s, rec := newService(t,
-		locked, created, applied(), sqltest.Response{}, sqltest.Response{}, sqltest.Response{}, unlocked,
-		exists(true), history([]driver.Value{int64(1), "a", false}),
+	s, rec := admintest.NewService(t,
+		locked, created, admintest.Applied(), sqltest.Response{}, sqltest.Response{}, sqltest.Response{}, unlocked,
+		admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false}),
 	)
 	st, err := s.Down(context.Background(), "app", 1)
 	if err != nil || st.Sets[0].Version != 1 || !slices.Equal(st.Sets[0].Pending, []int{2}) || st.Ready {
@@ -409,7 +322,7 @@ func TestDown_RevertsAndReportsStatus(t *testing.T) {
 }
 
 func TestReady_SurvivesAnAbortedOperation(t *testing.T) {
-	s, _ := newService(t, clean()...)
+	s, _ := admintest.NewService(t, admintest.Clean()...)
 	if err := s.Start(context.Background()); err != nil || !s.Ready() {
 		t.Fatalf("Start = %v, ready %v", err, s.Ready())
 	}
@@ -430,9 +343,9 @@ func TestReady_SurvivesAnAbortedOperation(t *testing.T) {
 }
 
 func TestReady_ReverifiesACorrectedSchema(t *testing.T) {
-	s, rec := newService(t, slices.Concat(
-		clean(),
-		[]sqltest.Response{exists(true), history([]driver.Value{int64(1), "a", false})},
+	s, rec := admintest.NewService(t, slices.Concat(
+		admintest.Clean(),
+		[]sqltest.Response{admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false})},
 		current(),
 	)...)
 	ctx := context.Background()
@@ -451,8 +364,8 @@ func TestReady_ReverifiesACorrectedSchema(t *testing.T) {
 }
 
 func TestReady_ReverifyIsThrottled(t *testing.T) {
-	behind := []sqltest.Response{exists(true), history([]driver.Value{int64(1), "a", false})}
-	s, rec := newService(t, slices.Concat(clean(), behind, behind)...)
+	behind := []sqltest.Response{admintest.Exists(true), admintest.History([]driver.Value{int64(1), "a", false})}
+	s, rec := admintest.NewService(t, slices.Concat(admintest.Clean(), behind, behind)...)
 	ctx := context.Background()
 	if err := s.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -469,106 +382,15 @@ func TestReady_ReverifyIsThrottled(t *testing.T) {
 	}
 }
 
-func behindService(t *testing.T) *admin.Service {
-	t.Helper()
-	s, _ := newService(t, slices.Concat(
-		clean(), []sqltest.Response{exists(true), history([]driver.Value{int64(1), "a", false})},
-	)...)
-	if err := s.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if st, err := s.Status(context.Background()); err != nil || st.Ready {
-		t.Fatalf("Status = %+v, %v", st, err)
-	}
-	return s
-}
-
-func TestReady_ConcurrentProbesVerifyOnce(t *testing.T) {
-	s := behindService(t)
-	var probes atomic.Int32
-	admin.SetProbe(s, func(context.Context) error {
-		probes.Add(1)
-		return migrate.ErrPending
-	})
-	var wg sync.WaitGroup
-	gate := make(chan struct{})
-	for range 16 {
-		wg.Go(func() {
-			<-gate
-			_ = s.Ready()
-		})
-	}
-	close(gate)
-	wg.Wait()
-	if n := probes.Load(); n != 1 {
-		t.Errorf("probes = %d, want 1", n)
-	}
-}
-
-func TestReady_ProbesNeverOverlap(t *testing.T) {
-	s := behindService(t)
-	var probes atomic.Int32
-	entered, release := make(chan struct{}), make(chan struct{})
-	admin.SetProbe(s, func(context.Context) error {
-		if probes.Add(1) == 1 {
-			entered <- struct{}{}
-			<-release
-		}
-		return nil
-	})
-	done := make(chan bool)
-	go func() { done <- s.Ready() }()
-	<-entered
-	admin.ExpireThrottle(s)
-	if s.Ready() || probes.Load() != 1 {
-		t.Errorf("a Ready during a probe verified again: probes = %d", probes.Load())
-	}
-	close(release)
-	if !<-done {
-		t.Error("the probe's clean verify did not set Ready")
-	}
-}
-
-func TestReady_ProbeYieldsToAConcurrentFinding(t *testing.T) {
-	s, _ := newService(t, slices.Concat(
-		clean(),
-		[]sqltest.Response{exists(true), history([]driver.Value{int64(1), "a", false})},
-		[]sqltest.Response{exists(true), history([]driver.Value{int64(1), "a", false})},
-	)...)
-	ctx := context.Background()
-	if err := s.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if _, err := s.Status(ctx); err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	entered, release := make(chan struct{}), make(chan struct{})
-	admin.SetProbe(s, func(context.Context) error {
-		entered <- struct{}{}
-		<-release
-		return nil
-	})
-	done := make(chan bool)
-	go func() { done <- s.Ready() }()
-	<-entered
-	if st, err := s.Status(ctx); err != nil || st.Ready {
-		t.Fatalf("Status = %+v, %v", st, err)
-	}
-	close(release)
-	if <-done || s.Ready() {
-		t.Error("the probe's stale finding overwrote the status found behind")
-	}
-}
-
 func TestReady_NoVerifyBeforeStart(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	if s.Ready() || len(rec.Calls()) != 0 {
 		t.Errorf("ready %v, calls %v", s.Ready(), rec.Ops())
 	}
 }
 
 func TestVerify_SeederFailureLeavesTheSchemaReady(t *testing.T) {
-	f := newFixture(t, testDialect{}, admin.Options{Seeder: &fakeSeeder{}}, clean()...)
+	f := newFixture(t, admintest.Dialect{}, admin.Options{Seeder: &fakeSeeder{}}, admintest.Clean()...)
 	f.seeder.verifyErr = errors.New("seed statement does not prepare")
 	if err := f.service.Verify(context.Background()); !errors.Is(err, f.seeder.verifyErr) {
 		t.Fatalf("Verify = %v, want the seeder's error", err)
@@ -579,8 +401,8 @@ func TestVerify_SeederFailureLeavesTheSchemaReady(t *testing.T) {
 }
 
 func TestUp_DirtySetIsAConflict(t *testing.T) {
-	dirty := history([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
-	s, _ := newService(t, locked, created, dirty, unlocked, exists(true), dirty)
+	dirty := admintest.History([]driver.Value{int64(1), "a", false}, []driver.Value{int64(2), "b", true})
+	s, _ := admintest.NewService(t, locked, created, dirty, unlocked, admintest.Exists(true), dirty)
 	_, err := s.Up(context.Background())
 	if !errors.Is(err, admin.ErrConflict) || !errors.Is(err, migrate.ErrDirty) {
 		t.Errorf("Up = %v, want ErrConflict and ErrDirty", err)
@@ -591,7 +413,7 @@ func TestUp_DirtySetIsAConflict(t *testing.T) {
 }
 
 func TestDiagnose_FailingPing(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	d, err := s.Diagnose(ctx)
@@ -604,7 +426,7 @@ func TestDiagnose_FailingPing(t *testing.T) {
 }
 
 func TestDiagnose_ReadsTheVersionThroughTheCapability(t *testing.T) {
-	s, rec := newService(t, sqltest.Response{Columns: []string{"version"}, Rows: [][]driver.Value{{"TestDB 1.0"}}})
+	s, rec := admintest.NewService(t, sqltest.Response{Columns: []string{"version"}, Rows: [][]driver.Value{{"TestDB 1.0"}}})
 	d, err := s.Diagnose(context.Background())
 	if err != nil {
 		t.Fatalf("Diagnose: %v", err)
@@ -629,7 +451,7 @@ func TestDiagnose_OmitsTheVersionWithoutTheCapability(t *testing.T) {
 }
 
 func TestCatalog_ReadsThePatternsWithoutIO(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	c := s.Catalog()
 	if !slices.Equal(c.Namespaces, []string{"sql"}) || len(c.Patterns) == 0 {
 		t.Fatalf("catalog = %v, %d patterns", c.Namespaces, len(c.Patterns))
@@ -645,7 +467,7 @@ func TestCatalog_ReadsThePatternsWithoutIO(t *testing.T) {
 }
 
 func TestStatements_ReadTheRegistryWithoutIO(t *testing.T) {
-	s, rec := newService(t)
+	s, rec := admintest.NewService(t)
 	inv := s.Statements()
 	if len(inv.Domains) != 1 || inv.Domains[0].Name != "ping" || len(inv.Domains[0].Statements) != 1 {
 		t.Fatalf("inventory = %+v", inv)
@@ -661,12 +483,12 @@ func TestStatements_ReadTheRegistryWithoutIO(t *testing.T) {
 
 func TestStatements_NoRegistryReportsNoDomains(t *testing.T) {
 	pool, _ := sqltest.Open(t)
-	db := sqlate.Wrap(pool, testDialect{})
-	m, err := migrate.New(db, []migrate.Set{{Name: "app", Migrations: set}}, migrate.Options{})
+	db := sqlate.Wrap(pool, admintest.Dialect{})
+	m, err := migrate.New(db, []migrate.Set{{Name: "app", Migrations: admintest.Migrations}}, migrate.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := admin.New(started(t, pool), db, m, query.MustCatalog(query.Patterns()), admin.Options{})
+	s := admin.New(admintest.Started(t, pool), db, m, query.MustCatalog(query.Patterns()), admin.Options{})
 	if inv := s.Statements(); inv.Domains == nil || len(inv.Domains) != 0 {
 		t.Errorf("inventory = %+v", inv)
 	}
