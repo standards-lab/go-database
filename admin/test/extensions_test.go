@@ -98,31 +98,46 @@ func TestExtensions_StatusReportsEachDeclarationInOrder(t *testing.T) {
 	}
 }
 
-func TestExtensions_MismatchClearsReady(t *testing.T) {
+func TestExtensions_ReadyFollowsMatched(t *testing.T) {
+	removed := []migrate.Extension{{Name: "vector", Removed: true}}
+	absent := extState(nil, "0.8.0", false)
 	cases := map[string]struct {
 		declared []migrate.Extension
-		matched  sqltest.Response
-		mismatch sqltest.Response
+		state    sqltest.Response
+		ready    bool
 	}{
-		"pending":         {vector, extCurrent, extMissing},
-		"removed pending": {[]migrate.Extension{{Name: "vector", Removed: true}}, extState(nil, "0.8.0", false), extCurrent},
-		"unavailable":     {vector, extCurrent, extUnavailable},
-		"no update path":  {vector, extCurrent, extNoPath},
+		"removed and absent":              {removed, absent, true},
+		"removed and absent, not offered": {removed, extUnavailable, true},
+		"removed but installed":           {removed, extCurrent, false},
+		"installed at the default":        {vector, extCurrent, true},
+		"installed behind the default":    {vector, extState("0.5.0", "0.8.0", true), false},
+		"installed with no update path":   {vector, extNoPath, false},
+		"not installed":                   {vector, extMissing, false},
+		"not offered":                     {vector, extUnavailable, false},
+		"installed but no longer offered": {vector, extState("0.8.0", nil, false), false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			baseline := extCurrent
+			if c.declared[0].Removed {
+				baseline = absent
+			}
 			f := newExtensionService(t, c.declared, admin.Options{},
-				slices.Concat(current(), []sqltest.Response{c.matched}, current(), []sqltest.Response{c.mismatch})...)
+				slices.Concat(current(), []sqltest.Response{baseline}, current(), []sqltest.Response{c.state})...)
 			ctx := context.Background()
 			if st, err := f.service.Status(ctx); err != nil || !st.Ready || !f.service.Ready() {
-				t.Fatalf("matching Status = %+v, %v; ready %v", st, err, f.service.Ready())
+				t.Fatalf("matched Status = %+v, %v; ready %v", st, err, f.service.Ready())
 			}
 			st, err := f.service.Status(ctx)
 			if err != nil {
 				t.Fatalf("Status: %v", err)
 			}
-			if st.Ready || f.service.Ready() {
-				t.Errorf("ready over a mismatched declaration: %+v", st)
+			e := st.Extensions[0]
+			matched := migrate.ExtensionStatus{
+				Name: e.Name, Removed: e.Removed, Installed: e.Installed, Default: e.Default, Pending: e.Pending,
+			}.Matched()
+			if matched != c.ready || st.Ready != c.ready || f.service.Ready() != c.ready {
+				t.Errorf("Matched %v, Status.Ready %v, Ready %v; want %v: %+v", matched, st.Ready, f.service.Ready(), c.ready, e)
 			}
 		})
 	}

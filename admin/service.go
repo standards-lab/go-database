@@ -375,7 +375,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		st.Sets = append(st.Sets, out)
 	}
 	for _, e := range exts {
-		if !matched(e) {
+		if !e.Matched() {
 			st.Ready = false
 		}
 		st.Extensions = append(st.Extensions, ExtensionStatus{
@@ -567,13 +567,6 @@ func versions(ms []migrate.Migration) []int {
 		out = append(out, m.Version)
 	}
 	return out
-}
-
-func matched(e migrate.ExtensionStatus) bool {
-	if e.Removed {
-		return e.Installed == ""
-	}
-	return e.Default != "" && e.Installed == e.Default
 }
 
 func latest(ms []migrate.Migration) int {
