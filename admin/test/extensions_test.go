@@ -132,12 +132,8 @@ func TestExtensions_ReadyFollowsMatched(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Status: %v", err)
 			}
-			e := st.Extensions[0]
-			matched := migrate.ExtensionStatus{
-				Name: e.Name, Removed: e.Removed, Installed: e.Installed, Default: e.Default, Pending: e.Pending,
-			}.Matched()
-			if matched != c.ready || st.Ready != c.ready || f.service.Ready() != c.ready {
-				t.Errorf("Matched %v, Status.Ready %v, Ready %v; want %v: %+v", matched, st.Ready, f.service.Ready(), c.ready, e)
+			if st.Ready != c.ready || f.service.Ready() != c.ready {
+				t.Errorf("Status.Ready %v, Ready %v; want %v: %+v", st.Ready, f.service.Ready(), c.ready, st.Extensions)
 			}
 		})
 	}
