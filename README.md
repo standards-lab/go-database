@@ -63,8 +63,8 @@ The repository uses a Go workspace and [mise](https://mise.jdx.dev):
 
 ```
 mise run check        # build, vet, format, fix, tidy, test, and lint every module, then lint-context and lint-references; writes nothing
-mise run currency     # report tools, Go, requirements, actions, images, and Dockerfile source ARGs behind their latest, except a held one; writes nothing
-mise run upgrade      # move every pin currency reports to its latest, except a held one: tools, then Go and requirements, actions, images, and Dockerfile source ARGs
+mise run currency     # report tools, Go, any toolchain line, direct and tool requirements, actions, images, and Dockerfile source ARGs behind their latest, except a held one; writes nothing
+mise run upgrade      # move every pin currency reports to its latest, except a held one: tools, then Go (removing any toolchain line) and direct and tool requirements, actions, images, and Dockerfile source ARGs
 mise run db:up        # build and start the compose PostgreSQL and wait until it is healthy
 mise run db:down      # stop PostgreSQL, discarding its data
 mise run integration  # run the integration tier against the running stack

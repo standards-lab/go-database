@@ -12,6 +12,11 @@ changelog covers this sub-module only; the base module and the `postgres` provid
 - **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
   an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The module's
   own API is unchanged.
+- **Breaking:** The `sqlate` requirement is v0.9.0 and the `sqlate/postgres` requirement v0.10.0.
+  A counted page counts with a one-row aggregate beside the page instead of a window, reserves
+  `sqlate_row` beside `sqlate_total`, and `sqltest.WithTotal` appends both columns, so an importer
+  that reads or scripts a counted page changes with this upgrade. The module's own API is
+  unchanged.
 - The module's unit and integration tests sit in `postgres/pgvector/test/` as an external test
   package, the integration ones still behind the `integration` build tag; `mise run acceptance`
   runs them there. No exported API changes.

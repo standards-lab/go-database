@@ -5,8 +5,8 @@ go 1.27
 require (
 	github.com/pgvector/pgvector-go v0.4.1
 	github.com/standards-lab/go-database v0.13.0
-	github.com/standards-lab/sqlate v0.8.0
-	github.com/standards-lab/sqlate/postgres v0.9.0
+	github.com/standards-lab/sqlate v0.9.0
+	github.com/standards-lab/sqlate/postgres v0.10.0
 	github.com/standards-lab/sqlate/postgres/pgvector v0.1.0
 )
 
