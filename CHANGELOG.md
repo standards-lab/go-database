@@ -7,6 +7,8 @@ only; the `postgres` and `postgres/pgvector` sub-modules each keep their own.
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-10
+
 ### Changed
 
 - **Breaking:** The `go-core` requirement is v0.15.0. Its v0.13.0 changes `EventKind.Raise` to take
@@ -445,7 +447,8 @@ depends on the standard library and `github.com/standards-lab/go-core v0.1.0`.
   so an unknown field or trailing content in a curated seed file fails the decode. Idempotency
   stays in the load function's SQL, where the conflict target is known.
 
-[Unreleased]: https://github.com/standards-lab/go-database/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/standards-lab/go-database/compare/v0.14.0...HEAD
+[v0.14.0]: https://github.com/standards-lab/go-database/compare/v0.13.0...v0.14.0
 [v0.13.0]: https://github.com/standards-lab/go-database/compare/v0.12.0...v0.13.0
 [v0.12.0]: https://github.com/standards-lab/go-database/compare/v0.11.0...v0.12.0
 [v0.11.0]: https://github.com/standards-lab/go-database/compare/v0.10.0...v0.11.0
