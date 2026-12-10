@@ -7,11 +7,17 @@ only; the `postgres` and `postgres/pgvector` sub-modules each keep their own.
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-10
+
 ### Changed
 
-- **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
-  an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The module's
-  own API is unchanged.
+- **Breaking:** The `go-core` requirement is v0.15.0. Its v0.13.0 changes `EventKind.Raise` to take
+  an `event.RaiseOptions`, so an importer that calls it changes with this upgrade; its v0.15.0
+  adds `event.EncodeJSON` and `event.DecodeJSON`. The module's own API is unchanged.
+- **Breaking:** The `sqlate` requirement is v0.9.0. Its counted page counts with a one-row
+  aggregate beside the page instead of a window, reserves `sqlate_row` beside `sqlate_total`, and
+  makes `sqltest.WithTotal` append both columns, so an importer that reads or scripts a counted
+  page changes with this upgrade. The module's own API is unchanged.
 - Each package's unit tests sit in its `test/` directory as an external test package
   (`<pkg>/test/*_test.go`); the root package's are in `test/`. The tests of `admin` and `sweep` that
   use an `export_test.go` hook stay beside it, and the fixtures both of a package's test packages
@@ -22,6 +28,12 @@ only; the `postgres` and `postgres/pgvector` sub-modules each keep their own.
 - Agent tasks live in `.agent/mise-tasks/`, loaded only by the `agent` profile (`mise.agent.toml`,
   under `MISE_ENV=agent`): one task per check step, and `test`, `vet`, and `lint`. The inline
   `build`, `test`, `vet`, and `lint` tasks are removed; a person's other tasks are unchanged.
+- `mise run currency` and `mise run upgrade` run the shared `scripts/currency.sh`, the script
+  sqlate's, go-core's, and go-storage's run. It reports each module's go directive, its toolchain
+  line, and its direct and Go tool requirements, not every indirect requirement.
+- CI's `integration` job runs `mise run acceptance`, the `postgres/pgvector` integration tier
+  against the compose PostgreSQL, on every push to `main` and on manual dispatch, not on pull
+  requests. `mise run integration` runs the tier with `GOWORK=off`, against the required tags.
 
 ## [v0.13.0] - 2026-11-24
 
@@ -435,7 +447,8 @@ depends on the standard library and `github.com/standards-lab/go-core v0.1.0`.
   so an unknown field or trailing content in a curated seed file fails the decode. Idempotency
   stays in the load function's SQL, where the conflict target is known.
 
-[Unreleased]: https://github.com/standards-lab/go-database/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/standards-lab/go-database/compare/v0.14.0...HEAD
+[v0.14.0]: https://github.com/standards-lab/go-database/compare/v0.13.0...v0.14.0
 [v0.13.0]: https://github.com/standards-lab/go-database/compare/v0.12.0...v0.13.0
 [v0.12.0]: https://github.com/standards-lab/go-database/compare/v0.11.0...v0.12.0
 [v0.11.0]: https://github.com/standards-lab/go-database/compare/v0.10.0...v0.11.0

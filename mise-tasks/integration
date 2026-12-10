@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Run the integration tier of postgres/pgvector against the PostgreSQL named by GO_DATABASE_DSN"
 set -e
+export GOWORK=off
 cd postgres/pgvector
 go test -race -tags integration -count=1 ./...

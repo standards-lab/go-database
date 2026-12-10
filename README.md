@@ -63,8 +63,8 @@ The repository uses a Go workspace and [mise](https://mise.jdx.dev):
 
 ```
 mise run check        # build, vet, format, fix, tidy, test, and lint every module, then lint-context and lint-references; writes nothing
-mise run currency     # report tools, Go, requirements, actions, images, and Dockerfile source ARGs behind their latest, except a held one; writes nothing
-mise run upgrade      # move every pin currency reports to its latest, except a held one: tools, then Go and requirements, actions, images, and Dockerfile source ARGs
+mise run currency     # report tools, Go, any toolchain line, direct and tool requirements, actions, images, and Dockerfile source ARGs behind their latest, except a held one; writes nothing
+mise run upgrade      # move every pin currency reports to its latest, except a held one: tools, then Go (removing any toolchain line) and direct and tool requirements, actions, images, and Dockerfile source ARGs
 mise run db:up        # build and start the compose PostgreSQL and wait until it is healthy
 mise run db:down      # stop PostgreSQL, discarding its data
 mise run integration  # run the integration tier against the running stack
@@ -89,17 +89,20 @@ package's test packages share sit in the internal packages `internal/admintest` 
 the one image pin, `ARG PGVECTOR_VERSION` the extension's, and `mise run currency` reports either
 when it trails its latest; `mise run upgrade` moves it. The two tasks run `scripts/currency.sh`'s
 `report` and `upgrade` modes, which run the same scans, so `upgrade` moves exactly what `report`
-lists. A pin named in `mise.toml`'s `HOLDS` list, one
-`<item> <pin>: <reason>` line each, is reported as held and never moved. The stack is a test-only
-harness that keeps its data on tmpfs, so every `db:up` starts empty.
+lists. A pin named in `mise.toml`'s `HOLDS` list, one `<item> <pin>: <reason>` line each, is
+reported as held and never moved. The stack is test-only and keeps its data on tmpfs, so every
+`db:up` starts empty.
 
 The `postgres/pgvector` module's integration tier sits behind the `integration` build tag and
 runs against the stack: `admin.Start` activating a declared `vector` extension, a `vector`
 column round-tripping pgvector-go values and NULL, and each metric's operator ordering a
 nearest-neighbor query. Each test makes its own throwaway database through sqlate's
-`postgres/pgtest`. The tier runs on a developer's machine only, through `mise run acceptance`,
-and needs Docker; CI runs `mise run check`, which vets, fixes, and lints the tier with its tag
-but runs only the unit tier.
+`postgres/pgtest`. `mise run integration` runs the tier with `GOWORK=off`, so it builds against
+the required sqlate and go-database tags, not the workspace. `mise run acceptance` starts the
+stack, runs the tier, and stops the stack, printing its log on failure. CI's `integration` job
+runs `mise run acceptance` on every push to `main` and on manual dispatch, not on pull requests.
+CI's `check` job runs `mise run check`, which vets, fixes, and lints the tier with its tag but
+runs only the unit tier.
 
 ## License
 

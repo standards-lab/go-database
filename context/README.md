@@ -24,5 +24,5 @@ The README and each package's `doc.go` document this repository. The
   distance metric into sqlate's metric table, and whose package doc shows pgvector-go used
   directly ([postgres/pgvector/doc.go](../postgres/pgvector/doc.go)).
 - **integration tier** (built): a compose PostgreSQL with pgvector, and the live tests behind the
-  `integration` tag that run against it locally through `mise run acceptance`
-  ([README](../README.md#development)).
+  `integration` tag that run against it through `mise run acceptance`, locally and in CI's
+  `integration` job ([README](../README.md#development)).
