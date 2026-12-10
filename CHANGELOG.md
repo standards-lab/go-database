@@ -29,6 +29,9 @@ only; the `postgres` and `postgres/pgvector` sub-modules each keep their own.
 - `mise run currency` and `mise run upgrade` run the shared `scripts/currency.sh`, the script
   sqlate's, go-core's, and go-storage's run. It reports each module's go directive, its toolchain
   line, and its direct and Go tool requirements, not every indirect requirement.
+- CI's `integration` job runs `mise run acceptance`, the `postgres/pgvector` integration tier
+  against the compose PostgreSQL, on every push to `main` and on manual dispatch, not on pull
+  requests. `mise run integration` runs the tier with `GOWORK=off`, against the required tags.
 
 ## [v0.13.0] - 2026-11-24
 
