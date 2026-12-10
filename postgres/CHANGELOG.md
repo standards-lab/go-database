@@ -7,14 +7,20 @@ changelog covers this sub-module only; the base module keeps its own.
 
 ## [Unreleased]
 
+## [v0.8.0] - 2026-12-10
+
 ### Changed
 
-- **Breaking:** The `go-core` requirement is v0.14.0. Its v0.13.0 changes `EventKind.Raise` to take
-  an `event.RaiseOptions`, so an importer that calls it changes with this upgrade. The provider's
-  own API is unchanged.
-- The `go-database` requirement is v0.13.0, which requires `sqlate` v0.8.0 and adds
+- **Breaking:** The `go-database` requirement is v0.14.0, which requires `go-core` v0.15.0 and
+  `sqlate` v0.9.0. go-core's v0.13.0 changes `EventKind.Raise` to take an `event.RaiseOptions`,
+  so an importer that calls it changes with this upgrade. The provider's own API is unchanged.
+- **Breaking:** Through `go-database` v0.14.0, the `sqlate` requirement is v0.9.0. Its counted page
+  counts with a one-row aggregate beside the page instead of a window, reserves `sqlate_row`
+  beside `sqlate_total`, and makes `sqltest.WithTotal` append both columns, so an importer that
+  reads or scripts a counted page changes with this upgrade. The provider's own API is unchanged.
+- go-database's v0.13.0, which this release is the first to require, adds
   `admin.Status.Extensions`, readiness that follows each declared extension, and the
-  `ErrConflict` mapping of the extension errors. The provider's own API is unchanged.
+  `ErrConflict` mapping of the extension errors.
 - The provider's tests sit in `postgres/test/` as an external test package. No exported API
   changes.
 
@@ -130,7 +136,8 @@ The first release of the PostgreSQL provider, against `github.com/standards-lab/
   classifying constraint violations arrives with the write path. `postgres.Provider` types the
   selection constant.
 
-[Unreleased]: https://github.com/standards-lab/go-database/compare/postgres/v0.7.0...HEAD
+[Unreleased]: https://github.com/standards-lab/go-database/compare/postgres/v0.8.0...HEAD
+[v0.8.0]: https://github.com/standards-lab/go-database/compare/postgres/v0.7.0...postgres/v0.8.0
 [v0.7.0]: https://github.com/standards-lab/go-database/compare/postgres/v0.6.0...postgres/v0.7.0
 [v0.6.0]: https://github.com/standards-lab/go-database/compare/postgres/v0.5.0...postgres/v0.6.0
 [v0.5.0]: https://github.com/standards-lab/go-database/compare/postgres/v0.4.0...postgres/v0.5.0
